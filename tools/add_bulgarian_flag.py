@@ -13,7 +13,7 @@ for folder in ("mipmap-*", "drawable*"):
         for pattern in ("*.png", "*.webp"):
             for path in directory.glob(pattern):
                 name = path.stem.lower()
-                if "ic_launcher" in name or "app_icon" in name or name == "launcher_icon":
+                if name.startswith("ic_launcher") or name in {"app_icon", "app_icon_round", "app_icon_foreground", "launcher_icon"}:
                     candidates.append(path)
 
 changed = 0
