@@ -120,12 +120,33 @@ with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             print(f"Translation progress: {done}/{len(unique)}",flush=True)
 
 import xml.etree.ElementTree as ET
+
+# Android's aapt parser is stricter than XML: apostrophes and double quotes
+# in string resource text must be escaped even though they are valid XML.
+def android_escape_resource_text(value):
+    value=re.sub(r"(?<!\\\\)(['\\\"])",r"\\\\\\1",value)
+    # Give printf placeholders stable argument positions. This avoids aapt
+    # warnings/errors for translated strings containing multiple substitutions.
+    index=0
+    fmt=re.compile(r"%(?!%)([-+# 0,(<]*)(?:(\\d+)\\$)?(\\d*)(?:\\.(\\d+))?([a-zA-Z])")
+    def positional(match):
+        nonlocal index
+        flags,position,width,precision,kind=match.groups()
+        if position:
+            return match.group(0)
+        index+=1
+        return "%"+flags+str(index)+"$"+width+("."+precision if precision else "")+kind
+    return fmt.sub(positional,value)
+
 xml_changed={}
 for p,tree,el,old in xml_items:
     new=results.get(old,old)
     if new!=old:
         el.text=new
         xml_changed[p]=tree
+    # Escape Android resource syntax on every translated string, after XML parsing.
+    if new!=old:
+        el.text=android_escape_resource_text(new)
 for p,tree in xml_changed.items():
     tree.write(p,encoding="utf-8",xml_declaration=True)
 
