@@ -10,7 +10,7 @@ for folder in ("mipmap-*", "drawable*"):
     for path in (root / "res").glob(folder):
         if not path.is_dir():
             continue
-        for p in path.glob("*.png"):
+        for pattern in ("*.png", "*.webp"):\n            for p in path.glob(pattern):
             name = p.stem.lower()
             if "ic_launcher" in name or name in {"launcher_icon", "app_icon"}:
                 candidates.append(p)
