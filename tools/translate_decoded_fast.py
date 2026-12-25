@@ -141,12 +141,10 @@ def android_escape_resource_text(value):
 xml_changed={}
 for p,tree,el,old in xml_items:
     new=results.get(old,old)
-    if new!=old:
-        el.text=new
+    escaped=android_escape_resource_text(new)
+    if escaped!=old:
+        el.text=escaped
         xml_changed[p]=tree
-    # Escape Android resource syntax on every translated string, after XML parsing.
-    if new!=old:
-        el.text=android_escape_resource_text(new)
 for p,tree in xml_changed.items():
     tree.write(p,encoding="utf-8",xml_declaration=True)
 
