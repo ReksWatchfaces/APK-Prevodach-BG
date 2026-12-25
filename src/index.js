@@ -33,6 +33,11 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return json({ ok: true, service: env.APP_NAME || "APK Преводач BG", version: "4", status: "worker_online", storage: env.JOBS ? "private-kv-chunked" : "not-configured", dispatch_configured: !!(env.GITHUB_TOKEN && env.GITHUB_REPOSITORY), auth_configured: !!env.APP_API_KEY && !!env.JOB_SECRET });
     }
+    if (url.pathname === "/api/auth/check" && request.method === "GET") {
+      if (!authorized(request, env.APP_API_KEY)) return json({ ok: false, error: "unauthorized", message: "APP_API_KEY не съвпада с ключа в Cloudflare." }, 401);
+      return json({ ok: true, authenticated: true, service: "APK Преводач BG" });
+    }
+
     if (!env.JOBS) return json({ error: "storage_not_configured", message: "Worker KV binding JOBS не е конфигуриран." }, 503);
 
     if (url.pathname === "/api/jobs" && request.method === "POST") {
