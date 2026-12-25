@@ -124,7 +124,7 @@ import xml.etree.ElementTree as ET
 # Android's aapt parser is stricter than XML: apostrophes and double quotes
 # in string resource text must be escaped even though they are valid XML.
 def android_escape_resource_text(value):
-    value=re.sub(r"(?<!\\\\)(['\\\"])",r"\\\\\\1",value)
+    value=re.sub(r"(?<!\\)(['\"])",r"\\\1",value)
     # Give printf placeholders stable argument positions. This avoids aapt
     # warnings/errors for translated strings containing multiple substitutions.
     index=0
