@@ -1,9 +1,9 @@
-name: Translate and rebuild APK
+name: Private translate, rebuild and sign APK
 on:
   workflow_dispatch:
     inputs:
-      apk_url:
-        description: HTTPS direct download URL for the APK
+      job_id:
+        description: Private Worker job identifier
         required: true
         type: string
       target_language:
@@ -23,31 +23,37 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Validate input and download APK
+      - name: Validate job and download private APK
         env:
-          APK_URL: ${{ inputs.apk_url }}
+          JOB_ID: ${{ inputs.job_id }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
         run: |
-          python3 -c 'import os,urllib.parse; a=urllib.parse.urlparse(os.environ["APK_URL"]); assert a.scheme=="https" and a.netloc and not a.username and not a.password'
-          curl --fail --location --silent --show-error --max-time 240 --max-filesize 200000000 "$APK_URL" -o input.apk
+          set -euo pipefail
+          [[ "$JOB_ID" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$WORKER_URL"
+          test -n "$JOB_SECRET"
+          curl --fail --silent --show-error --max-time 60 -X POST "$WORKER_URL/api/internal/jobs/$JOB_ID/status" -H "Authorization: Bearer $JOB_SECRET" -H "Content-Type: application/json" -d '{"status":"running"}'
+          curl --fail --silent --show-error --max-time 180 "$WORKER_URL/api/internal/jobs/$JOB_ID/input" -H "Authorization: Bearer $JOB_SECRET" -o input.apk.b64
+          base64 -d input.apk.b64 > input.apk
+          rm input.apk.b64
           test "$(head -c 2 input.apk)" = "PK"
+          test "$(stat -c%s input.apk)" -le 18000000
       - name: Install Android build tools and Apktool
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
-          curl -fsSL https://bitbucket.org/iBotPeaches/Apktool/downloads/apktool_2.11.1.jar -o apktool.jar
+          curl -fsSL https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.11.1.jar -o apktool.jar
           printf '#!/bin/sh\nexec java -jar "$GITHUB_WORKSPACE/apktool.jar" "$@"\n' > apktool
           chmod +x apktool
           sudo mv apktool /usr/local/bin/apktool
       - name: Decode APK
         run: apktool d -f input.apk -o decoded
-      - name: Start private translation service
+      - name: Start translation engine
         run: |
           docker run -d --name libretranslate -p 5000:5000 libretranslate/libretranslate:latest
           for i in $(seq 1 180); do
-            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then
-              echo "LibreTranslate is ready."
-              exit 0
-            fi
+            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then exit 0; fi
             sleep 10
           done
           docker logs libretranslate
@@ -57,7 +63,7 @@ jobs:
           TARGET_LANGUAGE: ${{ inputs.target_language }}
           TRANSLATE_URL: http://127.0.0.1:5000
           TRANSLATE_WORKERS: '10'
-          TRANSLATE_TIMEOUT: '20'
+          TRANSLATE_TIMEOUT: '30'
         run: python3 tools/translate_decoded_fast.py decoded
       - name: Rebuild APK
         run: apktool b decoded -o translated-unsigned.apk
@@ -68,23 +74,39 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.APK_SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.APK_SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -n "$SIGNING_KEYSTORE_BASE64" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
-            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing.jks
-            STORE_PASS="$SIGNING_STORE_PASSWORD"
-            KEY_ALIAS="$SIGNING_KEY_ALIAS"
-            KEY_PASS="$SIGNING_KEY_PASSWORD"
+          set -euo pipefail
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" && -n "$SIGNING_STORE_PASSWORD" && -n "$SIGNING_KEY_ALIAS" && -n "$SIGNING_KEY_PASSWORD" ]]; then
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing.jks
+            STORE_PASS="$SIGNING_STORE_PASSWORD"; KEY_ALIAS="$SIGNING_KEY_ALIAS"; KEY_PASS="$SIGNING_KEY_PASSWORD"
           else
-            echo "No complete signing-key secret set found; generating a temporary signing key for this APK."
-            STORE_PASS="$(openssl rand -hex 24)"
-            KEY_PASS="$STORE_PASS"
-            KEY_ALIAS="apk-prevodach-temporary"
+            echo "No permanent signing key configured; using a temporary key. Reinstall/update compatibility will not be preserved."
+            STORE_PASS="$(openssl rand -hex 24)"; KEY_PASS="$STORE_PASS"; KEY_ALIAS="apk-prevodach-temporary"
             keytool -genkeypair -v -keystore signing.jks -storepass "$STORE_PASS" -keypass "$KEY_PASS" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=APK Prevodach Temporary"
           fi
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 translated-unsigned.apk translated-aligned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$STORE_PASS" --key-pass "pass:$KEY_PASS" --out APK-Prevodach-BG-translated.apk translated-aligned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose APK-Prevodach-BG-translated.apk
-      - uses: actions/upload-artifact@v5
-        with:
-          name: APK-Prevodach-BG-translated
-          path: APK-Prevodach-BG-translated.apk
-          retention-days: 7
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$STORE_PASS" --key-pass "pass:$KEY_PASS" --out translated.apk translated-aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose translated.apk
+      - name: Return private result to Worker KV
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,json,os,urllib.request
+          with open("translated.apk","rb") as f: encoded=base64.b64encode(f.read()).decode("ascii")
+          body=json.dumps({"filename":"APK-Prevodach-BG-translated.apk","apk_base64":encoded}).encode()
+          req=urllib.request.Request(os.environ["WORKER_URL"]+"/api/internal/jobs/"+os.environ["JOB_ID"]+"/result",data=body,headers={"Authorization":"Bearer "+os.environ["JOB_SECRET"],"Content-Type":"application/json"},method="POST")
+          with urllib.request.urlopen(req,timeout=180) as r: print(r.read().decode())
+          PY
+      - name: Mark job failed if any previous step failed
+        if: failure()
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
+        run: |
+          if [[ -n "$WORKER_URL" && -n "$JOB_SECRET" ]]; then
+            curl --silent --show-error --max-time 20 -X POST "$WORKER_URL/api/internal/jobs/$JOB_ID/status" -H "Authorization: Bearer $JOB_SECRET" -H "Content-Type: application/json" -d '{"status":"failed","error":"Обработката не завърши успешно. Провери GitHub Actions logs."}' || true
+          fi
