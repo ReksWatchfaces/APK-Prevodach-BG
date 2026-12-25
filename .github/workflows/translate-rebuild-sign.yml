@@ -43,7 +43,7 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
-          curl -fsSL https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.11.1.jar -o apktool.jar
+          curl -fsSL https://bitbucket.org/iBotPeaches/Apktool/downloads/apktool_2.11.1.jar -o apktool.jar
           printf '#!/bin/sh\nexec java -jar "$GITHUB_WORKSPACE/apktool.jar" "$@"\n' > apktool
           chmod +x apktool
           sudo mv apktool /usr/local/bin/apktool
@@ -64,13 +64,20 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.APK_SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.APK_SIGNING_KEY_PASSWORD }}
         run: |
-          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "::error::Missing GitHub secret APK_SIGNING_KEYSTORE_BASE64"; exit 1; }
-          test -n "$SIGNING_STORE_PASSWORD" || { echo "::error::Missing GitHub secret APK_SIGNING_STORE_PASSWORD"; exit 1; }
-          test -n "$SIGNING_KEY_ALIAS" || { echo "::error::Missing GitHub secret APK_SIGNING_KEY_ALIAS"; exit 1; }
-          test -n "$SIGNING_KEY_PASSWORD" || { echo "::error::Missing GitHub secret APK_SIGNING_KEY_PASSWORD"; exit 1; }
-          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing.jks
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing.jks
+            STORE_PASS="$SIGNING_STORE_PASSWORD"
+            KEY_ALIAS="$SIGNING_KEY_ALIAS"
+            KEY_PASS="$SIGNING_KEY_PASSWORD"
+          else
+            echo "No complete signing-key secret set found; generating a temporary signing key for this APK."
+            STORE_PASS="$(openssl rand -hex 24)"
+            KEY_PASS="$STORE_PASS"
+            KEY_ALIAS="apk-prevodach-temporary"
+            keytool -genkeypair -v -keystore signing.jks -storepass "$STORE_PASS" -keypass "$KEY_PASS" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=APK Prevodach Temporary"
+          fi
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 translated-unsigned.apk translated-aligned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out APK-Prevodach-BG-translated.apk translated-aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$STORE_PASS" --key-pass "pass:$KEY_PASS" --out APK-Prevodach-BG-translated.apk translated-aligned.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose APK-Prevodach-BG-translated.apk
       - uses: actions/upload-artifact@v5
         with:
