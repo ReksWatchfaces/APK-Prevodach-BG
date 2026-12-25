@@ -3,7 +3,7 @@
     <application
         android:theme="@style/AppTheme"
         android:label="APK Преводач BG"
-        android:icon="@drawable/ic_launcher_bg"
+        android:icon="@drawable/ic_launcher_phone"
         android:allowBackup="false">
         <activity android:name=".AboutActivity" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true">
