@@ -50,7 +50,7 @@ class MainActivity : AppCompatActivity() {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                listOf("Български", "English")
+                listOf("Български", "English", "Гръцки", "Руски", "Украински", "Виетнамски", "Китайски", "Италиански", "Испански")
             )
         }
         box.addView(targetLanguage)
@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
                 if (uri == null) {
                     Toast.makeText(this@MainActivity, "Първо избери APK файл.", Toast.LENGTH_SHORT).show()
                 } else {
-                    val language = if (targetLanguage.selectedItemPosition == 0) "Български" else "English"
+                    val language = listOf("Български", "English", "Гръцки", "Руски", "Украински", "Виетнамски", "Китайски", "Италиански", "Испански")[targetLanguage.selectedItemPosition]
                     Toast.makeText(
                         this@MainActivity,
                         "Избран език: $language. Двигателят за декодиране, превод и повторно сглобяване още се разработва.",
