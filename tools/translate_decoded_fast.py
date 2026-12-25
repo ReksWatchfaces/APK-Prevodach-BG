@@ -124,19 +124,20 @@ import xml.etree.ElementTree as ET
 # Android's aapt parser is stricter than XML: apostrophes and double quotes
 # in string resource text must be escaped even though they are valid XML.
 def android_escape_resource_text(value):
-    value=re.sub(r"(?<!\\)(['\"])",r"\\\1",value)
-    # Give printf placeholders stable argument positions. This avoids aapt
-    # warnings/errors for translated strings containing multiple substitutions.
-    index=0
-    fmt=re.compile(r"%(?!%)([-+# 0,(<]*)(?:(\d+)\$)?(\d*)(?:\.(\d+))?([a-zA-Z])")
-    def positional(match):
-        nonlocal index
-        flags,position,width,precision,kind=match.groups()
-        if position:
-            return match.group(0)
-        index+=1
-        return "%"+flags+str(index)+"$"+width+("."+precision if precision else "")+kind
-    return fmt.sub(positional,value)
+    # Escape Android string-resource quotes without altering printf tokens.
+    # Placeholders such as %1$s, %d and %s are already protected during
+    # translation and must remain byte-for-byte unchanged.
+    out=[]
+    backslashes=0
+    for ch in value:
+        if ch in ("'", '"') and backslashes % 2 == 0:
+            out.append("\\\\")
+        out.append(ch)
+        if ch == "\\\\":
+            backslashes += 1
+        else:
+            backslashes = 0
+    return "".join(out)
 
 xml_changed={}
 for p,tree,el,old in xml_items:
