@@ -11,32 +11,23 @@ on:
         required: true
         type: choice
         options: [bg, en]
-      translate_url:
-        description: LibreTranslate-compatible HTTPS endpoint
-        required: true
-        type: string
-      translate_api_key:
-        description: Optional translation API key
-        required: false
-        type: string
 permissions:
   contents: read
 jobs:
   translate-build-sign:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: Validate inputs and download APK
+      - name: Validate input and download APK
         env:
           APK_URL: ${{ inputs.apk_url }}
-          TRANSLATE_URL: ${{ inputs.translate_url }}
         run: |
-          python3 -c 'import os,urllib.parse; a=urllib.parse.urlparse(os.environ["APK_URL"]); t=urllib.parse.urlparse(os.environ["TRANSLATE_URL"]); assert a.scheme=="https" and a.netloc and t.scheme=="https" and t.netloc and not a.username and not a.password'
+          python3 -c 'import os,urllib.parse; a=urllib.parse.urlparse(os.environ["APK_URL"]); assert a.scheme=="https" and a.netloc and not a.username and not a.password'
           curl --fail --location --silent --show-error --max-time 240 --max-filesize 200000000 "$APK_URL" -o input.apk
           test "$(head -c 2 input.apk)" = "PK"
       - name: Install Android build tools and Apktool
@@ -49,11 +40,22 @@ jobs:
           sudo mv apktool /usr/local/bin/apktool
       - name: Decode APK
         run: apktool d -f input.apk -o decoded
+      - name: Start private translation service
+        run: |
+          docker run -d --name libretranslate -p 5000:5000 libretranslate/libretranslate:latest
+          for i in $(seq 1 180); do
+            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then
+              echo "LibreTranslate is ready."
+              exit 0
+            fi
+            sleep 10
+          done
+          docker logs libretranslate
+          exit 1
       - name: Translate XML resources and Smali strings
         env:
           TARGET_LANGUAGE: ${{ inputs.target_language }}
-          TRANSLATE_URL: ${{ inputs.translate_url }}
-          TRANSLATE_API_KEY: ${{ inputs.translate_api_key }}
+          TRANSLATE_URL: http://127.0.0.1:5000
         run: python3 tools/translate_decoded.py decoded
       - name: Rebuild APK
         run: apktool b decoded -o translated-unsigned.apk
@@ -83,4 +85,4 @@ jobs:
         with:
           name: APK-Prevodach-BG-translated
           path: APK-Prevodach-BG-translated.apk
-          retention-days: 1
+          retention-days: 7
