@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 ENDPOINT=os.environ["TRANSLATE_URL"].rstrip("/")
 TARGET=os.environ["TARGET_LANGUAGE"]
 API_KEY=os.environ.get("TRANSLATE_API_KEY","")
-WORKERS=max(1,min(int(os.environ.get("TRANSLATE_WORKERS","6")),12))
+WORKERS=max(1,min(int(os.environ.get("TRANSLATE_WORKERS","4")),8))
+BATCH_SIZE=max(5,min(int(os.environ.get("TRANSLATE_BATCH_SIZE","20")),40))
 TIMEOUT=max(5,int(os.environ.get("TRANSLATE_TIMEOUT","25")))
 PLACEHOLDER=re.compile(r'(%(?:\d+\$)?[-+#0-9.]*[a-zA-Z]|\\n|\\t|\\r|\$\{[^}]+\}|\{[A-Za-z0-9_.-]+\}|<[^>]+>|https?://\S+|@[A-Za-z0-9_./]+)')
 TOKEN_RE=re.compile(r'^[\w./:$-]+$')
@@ -44,6 +45,31 @@ def translate_one(s):
             time.sleep(0.5*(attempt+1))
     return s
 
+def translate_batch(batch):
+    prepared=[protect(s) for s in batch]
+    data={"q":[item[0] for item in prepared],"source":"auto","target":TARGET,"format":"text"}
+    if API_KEY: data["api_key"]=API_KEY
+    url=ENDPOINT if ENDPOINT.endswith("/translate") else ENDPOINT+"/translate"
+    for attempt in range(3):
+        try:
+            req=urllib.request.Request(url,data=json.dumps(data,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"})
+            with urllib.request.urlopen(req,timeout=TIMEOUT*2) as r:
+                payload=json.loads(r.read().decode())
+            translated=payload.get("translatedText")
+            if not isinstance(translated,list) or len(translated)!=len(batch):
+                raise ValueError("Translation engine returned an unexpected batch response")
+            output=[]
+            for out,(_,saved) in zip(translated,prepared):
+                for token,value in saved: out=out.replace(token,value)
+                output.append(out)
+            return output
+        except Exception as e:
+            if attempt==2:
+                print(f"WARNING: batch failed; retrying {len(batch)} strings individually: {e}",file=sys.stderr,flush=True)
+                return [translate_one(s) for s in batch]
+            time.sleep(0.75*(attempt+1))
+    return batch
+
 def smali_unescape(s):
     return re.sub(r'\\(["\\nrt])',lambda m:{'n':'\n','r':'\r','t':'\t'}.get(m.group(1),m.group(1)),s)
 def smali_escape(s):
@@ -72,17 +98,22 @@ for p in root.glob("smali*/**/*.smali"):
             smali_items.append((p,content,m.start(2),m.end(2),raw))
 
 unique=list(dict.fromkeys([x[3] for x in xml_items]+[x[4] for x in smali_items]))
-print(f"Collected {len(unique)} unique translatable strings; using {WORKERS} parallel workers.",flush=True)
+print(f"Collected {len(unique)} unique translatable strings; batching {BATCH_SIZE} strings across {WORKERS} parallel workers.",flush=True)
 results={}
+batches=[unique[i:i+BATCH_SIZE] for i in range(0,len(unique),BATCH_SIZE)]
 with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-    futures={pool.submit(translate_one,s):s for s in unique}
+    futures={pool.submit(translate_batch,batch):batch for batch in batches}
     done=0
     for future in as_completed(futures):
-        source=futures[future]
-        try: results[source]=future.result()
-        except Exception: results[source]=source
-        done+=1
-        if done%25==0 or done==len(unique):
+        batch=futures[future]
+        try:
+            translated=future.result()
+            results.update(zip(batch,translated))
+        except Exception as e:
+            print(f"WARNING: batch processing failed: {e}",file=sys.stderr,flush=True)
+            results.update((source,source) for source in batch)
+        done+=len(batch)
+        if done%250<BATCH_SIZE or done==len(unique):
             print(f"Translation progress: {done}/{len(unique)}",flush=True)
 
 import xml.etree.ElementTree as ET
@@ -106,4 +137,4 @@ for p,replacements in smali_changed.items():
 
 xml_count=sum(1 for _,_,_,old in xml_items if results.get(old,old)!=old)
 smali_count=sum(1 for *_,old in smali_items if results.get(old,old)!=old)
-print(json.dumps({"xml_translated":xml_count,"smali_translated":smali_count,"unique_strings":len(unique),"workers":WORKERS,"target":TARGET},ensure_ascii=False),flush=True)
+print(json.dumps({"xml_translated":xml_count,"smali_translated":smali_count,"unique_strings":len(unique),"workers":WORKERS,"batch_size":BATCH_SIZE,"target":TARGET},ensure_ascii=False),flush=True)
