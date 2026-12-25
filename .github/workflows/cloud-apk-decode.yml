@@ -1,0 +1,72 @@
+name: Cloud APK Decode and Smali Analysis
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: 'HTTPS direct download URL for the APK (temporary link)'
+        required: true
+        type: string
+      apk_name:
+        description: 'Output name without extension'
+        required: false
+        default: input-app
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate URL and download APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          python3 -c 'import os,urllib.parse; u=urllib.parse.urlparse(os.environ["APK_URL"]); assert u.scheme=="https" and u.netloc and not u.username and not u.password, "Only credential-free HTTPS URLs are accepted"'
+          curl --fail --location --silent --show-error --max-time 180 --max-filesize 200000000 "$APK_URL" -o input.apk
+          test "$(head -c 2 input.apk)" = "PK"
+          test "$(stat -c%s input.apk)" -le 200000000
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Apktool
+        run: |
+          curl -fsSL https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.11.1.jar -o apktool.jar
+          printf '#!/bin/sh\nexec java -jar "$GITHUB_WORKSPACE/apktool.jar" "$@"\n' > apktool
+          chmod +x apktool
+          sudo mv apktool /usr/local/bin/apktool
+          apktool --version
+      - name: Decode APK including Smali
+        run: apktool d -f input.apk -o decoded
+      - name: Create analysis report
+        env:
+          APK_NAME: ${{ inputs.apk_name }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, json
+          root = pathlib.Path('decoded')
+          xml_files = list(root.glob('res/values*/*.xml'))
+          smali_files = list(root.glob('smali*/**/*.smali'))
+          xml_count = 0
+          for p in xml_files:
+              try: xml_count += len(re.findall(r'<(?:string|item|string-array|plurals)\\b', p.read_text(encoding='utf-8')))
+              except Exception: pass
+          smali_count = 0
+          for p in smali_files:
+              try: smali_count += len(re.findall(r'^\\s*const-string(?:/jumbo)?\\s', p.read_text(encoding='utf-8'), re.M))
+              except Exception: pass
+          report = {'apk': os.environ.get('APK_NAME','input-app'), 'xml_resource_files':len(xml_files), 'smali_files':len(smali_files), 'xml_string_entries_estimate':xml_count, 'smali_const_string_candidates':smali_count, 'status':'decoded_only_translation_not_applied'}
+          pathlib.Path('ANALYSIS_REPORT.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          PY
+      - name: Upload decoded project and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: APK-Decode-Report
+          path: |
+            decoded/
+            ANALYSIS_REPORT.json
+          retention-days: 1
