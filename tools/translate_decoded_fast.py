@@ -131,9 +131,9 @@ def android_escape_resource_text(value):
     backslashes=0
     for ch in value:
         if ch in ("'", '"') and backslashes % 2 == 0:
-            out.append("\\\\")
+            out.append("\\")
         out.append(ch)
-        if ch == "\\\\":
+        if ch == "\\":
             backslashes += 1
         else:
             backslashes = 0
