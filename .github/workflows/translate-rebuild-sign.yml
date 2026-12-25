@@ -58,10 +58,19 @@ jobs:
       - name: Rebuild APK
         run: apktool b decoded -o translated-unsigned.apk
       - name: Align and sign APK
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.APK_SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.APK_SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.APK_SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.APK_SIGNING_KEY_PASSWORD }}
         run: |
-          keytool -genkeypair -v -keystore signing.jks -storepass changeit -keypass changeit -alias apkprevodach -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=APK Prevodach BG"
+          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "::error::Missing GitHub secret APK_SIGNING_KEYSTORE_BASE64"; exit 1; }
+          test -n "$SIGNING_STORE_PASSWORD" || { echo "::error::Missing GitHub secret APK_SIGNING_STORE_PASSWORD"; exit 1; }
+          test -n "$SIGNING_KEY_ALIAS" || { echo "::error::Missing GitHub secret APK_SIGNING_KEY_ALIAS"; exit 1; }
+          test -n "$SIGNING_KEY_PASSWORD" || { echo "::error::Missing GitHub secret APK_SIGNING_KEY_PASSWORD"; exit 1; }
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing.jks
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 translated-unsigned.apk translated-aligned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-pass pass:changeit --key-pass pass:changeit --out APK-Prevodach-BG-translated.apk translated-aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out APK-Prevodach-BG-translated.apk translated-aligned.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose APK-Prevodach-BG-translated.apk
       - uses: actions/upload-artifact@v5
         with:
