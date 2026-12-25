@@ -1,0 +1,70 @@
+name: Translate and rebuild APK
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: HTTPS direct download URL for the APK
+        required: true
+        type: string
+      target_language:
+        description: Target language
+        required: true
+        type: choice
+        options: [bg, en]
+      translate_url:
+        description: LibreTranslate-compatible HTTPS endpoint
+        required: true
+        type: string
+      translate_api_key:
+        description: Optional translation API key
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  translate-build-sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate inputs and download APK
+        env:
+          APK_URL: \${{ inputs.apk_url }}
+          TRANSLATE_URL: \${{ inputs.translate_url }}
+        run: |
+          python3 -c 'import os,urllib.parse; a=urllib.parse.urlparse(os.environ["APK_URL"]); t=urllib.parse.urlparse(os.environ["TRANSLATE_URL"]); assert a.scheme=="https" and a.netloc and t.scheme=="https" and t.netloc and not a.username and not a.password'
+          curl --fail --location --silent --show-error --max-time 240 --max-filesize 200000000 "$APK_URL" -o input.apk
+          test "$(head -c 2 input.apk)" = "PK"
+      - name: Install Android build tools and Apktool
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          curl -fsSL https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.11.1.jar -o apktool.jar
+          printf '#!/bin/sh\nexec java -jar "$GITHUB_WORKSPACE/apktool.jar" "$@"\n' > apktool
+          chmod +x apktool
+          sudo mv apktool /usr/local/bin/apktool
+      - name: Decode APK
+        run: apktool d -f input.apk -o decoded
+      - name: Translate XML resources and Smali strings
+        env:
+          TARGET_LANGUAGE: \${{ inputs.target_language }}
+          TRANSLATE_URL: \${{ inputs.translate_url }}
+          TRANSLATE_API_KEY: \${{ inputs.translate_api_key }}
+        run: python3 tools/translate_decoded.py decoded
+      - name: Rebuild APK
+        run: apktool b decoded -o translated-unsigned.apk
+      - name: Align and sign APK
+        run: |
+          keytool -genkeypair -v -keystore signing.jks -storepass changeit -keypass changeit -alias apkprevodach -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=APK Prevodach BG"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 translated-unsigned.apk translated-aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks signing.jks --ks-pass pass:changeit --key-pass pass:changeit --out APK-Prevodach-BG-translated.apk translated-aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose APK-Prevodach-BG-translated.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APK-Prevodach-BG-translated
+          path: APK-Prevodach-BG-translated.apk
+          retention-days: 1
