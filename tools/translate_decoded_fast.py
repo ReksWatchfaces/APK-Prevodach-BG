@@ -46,7 +46,10 @@ def translate_one(s):
     return s
 
 def translate_batch(batch):
-    prepared=[protect(s) for s in batch]
+    active=[(i,s) for i,s in enumerate(batch) if eligible(s)]
+    output=list(batch)
+    if not active: return output
+    prepared=[protect(s) for _,s in active]
     data={"q":[item[0] for item in prepared],"source":"auto","target":TARGET,"format":"text"}
     if API_KEY: data["api_key"]=API_KEY
     url=ENDPOINT if ENDPOINT.endswith("/translate") else ENDPOINT+"/translate"
@@ -56,19 +59,19 @@ def translate_batch(batch):
             with urllib.request.urlopen(req,timeout=TIMEOUT*2) as r:
                 payload=json.loads(r.read().decode())
             translated=payload.get("translatedText")
-            if not isinstance(translated,list) or len(translated)!=len(batch):
+            if not isinstance(translated,list) or len(translated)!=len(active):
                 raise ValueError("Translation engine returned an unexpected batch response")
-            output=[]
-            for out,(_,saved) in zip(translated,prepared):
+            for (index,_),(out,(_,saved)) in zip(active,zip(translated,prepared)):
                 for token,value in saved: out=out.replace(token,value)
-                output.append(out)
+                output[index]=out
             return output
         except Exception as e:
             if attempt==2:
-                print(f"WARNING: batch failed; retrying {len(batch)} strings individually: {e}",file=sys.stderr,flush=True)
-                return [translate_one(s) for s in batch]
+                print(f"WARNING: batch failed; retrying {len(active)} eligible strings individually: {e}",file=sys.stderr,flush=True)
+                for index,source in active: output[index]=translate_one(source)
+                return output
             time.sleep(0.75*(attempt+1))
-    return batch
+    return output
 
 def smali_unescape(s):
     return re.sub(r'\\(["\\nrt])',lambda m:{'n':'\n','r':'\r','t':'\t'}.get(m.group(1),m.group(1)),s)
