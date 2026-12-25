@@ -51,7 +51,7 @@ export default {
       const apkUrl = body?.apk_url;
       const language = body?.target_language;
       if (!validHttpsUrl(apkUrl)) return json({ error: "invalid_apk_url", message: "Нужен е директен HTTPS линк към APK файла." }, 400);
-      if (!["bg", "en"].includes(language)) return json({ error: "invalid_language" }, 400);
+      if (!["bg", "en", "el", "ru", "uk", "vi", "zh", "it", "es"].includes(language)) return json({ error: "invalid_language", supported: ["bg", "en", "el", "ru", "uk", "vi", "zh", "it", "es"] }, 400);
 
       const endpoint = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/translate-rebuild-sign.yml/dispatches`;
       const response = await fetch(endpoint, {
