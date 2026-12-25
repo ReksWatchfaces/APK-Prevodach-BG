@@ -10,7 +10,7 @@ on:
         description: Target language
         required: true
         type: choice
-        options: [bg, en]
+        options: [bg, en, el, ru, uk, vi, zh, it, es]
 permissions:
   contents: read
 jobs:
