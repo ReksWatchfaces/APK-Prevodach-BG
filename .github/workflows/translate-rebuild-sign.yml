@@ -67,8 +67,9 @@ jobs:
         run: apktool d -f input.apk -o decoded
       - name: Add Bulgarian flag to the original launcher icon
         run: |
-          python3 -m pip install --quiet Pillow
-          python3 tools/add_bulgarian_flag.py decoded
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet Pillow
+          .venv/bin/python tools/add_bulgarian_flag.py decoded
       - name: Start translation engine
         run: |
           docker run -d --name libretranslate -p 5000:5000 libretranslate/libretranslate:latest
