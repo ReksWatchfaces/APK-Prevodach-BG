@@ -25,6 +25,14 @@ def protect(s):
     parts.append(s[last:])
     return "".join(parts),saved
 
+def restore_protected(text,saved):
+    # Never accept a translation if LibreTranslate altered or dropped a token.
+    for token,value in saved:
+        if text.count(token) != 1:
+            raise ValueError(f"Translation engine changed protected token {token}")
+        text=text.replace(token,value)
+    return text
+
 def translate_one(s):
     if not eligible(s): return s
     q,saved=protect(s)
@@ -36,7 +44,7 @@ def translate_one(s):
             req=urllib.request.Request(url,data=json.dumps(data,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"})
             with urllib.request.urlopen(req,timeout=TIMEOUT) as r:
                 out=json.loads(r.read().decode())["translatedText"]
-            for token,value in saved: out=out.replace(token,value)
+            out=restore_protected(out,saved)
             return out
         except Exception as e:
             if attempt==2:
@@ -62,8 +70,7 @@ def translate_batch(batch):
             if not isinstance(translated,list) or len(translated)!=len(active):
                 raise ValueError("Translation engine returned an unexpected batch response")
             for (index,_),(out,(_,saved)) in zip(active,zip(translated,prepared)):
-                for token,value in saved: out=out.replace(token,value)
-                output[index]=out
+                output[index]=restore_protected(out,saved)
             return output
         except Exception as e:
             if attempt==2:
