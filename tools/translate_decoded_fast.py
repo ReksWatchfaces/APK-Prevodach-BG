@@ -128,7 +128,7 @@ def android_escape_resource_text(value):
     # Give printf placeholders stable argument positions. This avoids aapt
     # warnings/errors for translated strings containing multiple substitutions.
     index=0
-    fmt=re.compile(r"%(?!%)([-+# 0,(<]*)(?:(\\d+)\\$)?(\\d*)(?:\\.(\\d+))?([a-zA-Z])")
+    fmt=re.compile(r"%(?!%)([-+# 0,(<]*)(?:(\d+)\$)?(\d*)(?:\.(\d+))?([a-zA-Z])")
     def positional(match):
         nonlocal index
         flags,position,width,precision,kind=match.groups()
