@@ -5,4 +5,6 @@ workers_dev = true
 
 [vars]
 APP_NAME = "APK Преводач BG"
-API_VERSION = "1"
+API_VERSION = "4"
+GITHUB_REPOSITORY = "ReksWatchfaces/APK-Prevodach-BG"
+GITHUB_BRANCH = "main"
