@@ -1,36 +1,55 @@
 # APK Преводач BG
 
-Android приложение за подготовка на APK локализация на български.
+Android приложение за превод на APK ресурси към девет езика: български, английски, гръцки, руски, украински, виетнамски, китайски (опростен), италиански и испански.
 
-## Текущо състояние
-- Android интерфейсът позволява избор на APK и език.
-- Добавен е облачен workflow за декодиране на APK с Apktool, включително Smali, и генериране на отчет.
-- **Преводът на XML/Smali, повторното сглобяване и подписването още не са завършени.** Не използвай този workflow като готов преводач.
+## Как работи новият поток
 
-## Облачно декодиране (междинна разработка)
-В GitHub отвори Actions → **Cloud APK Decode and Smali Analysis** → Run workflow.
-Подай HTTPS директен линк към APK (не линк към страница за сваляне). Файлът трябва да е до 200 MB. Резултатът е artifact **APK-Decode-Report**, който съдържа декодирания проект и отчет.
+1. Android приложението избира локален APK от телефона.
+2. APK се изпраща с удостоверяване към Cloudflare Worker.
+3. Worker съхранява временно файла в **частен Cloudflare KV namespace** (без R2) и стартира GitHub Actions.
+4. GitHub Actions декодира APK с Apktool, превежда XML/Smali низовете, сглобява и подписва резултата.
+5. Резултатът се връща в частния KV и приложението го изтегля директно на телефона.
+6. Входният и изходният файл изтичат автоматично след 24 часа. Не се качват като GitHub Actions artifacts.
 
-Важно:
-- Изпращай само APK файлове, които имаш право да модифицираш.
-- APK се обработва временно в GitHub Actions и artifact-ът се пази 1 ден.
-- Линкът трябва да е HTTPS и да позволява директно изтегляне.
-- Този етап не качва APK автоматично от телефона и не връща инсталационен APK.
+**Важно:** GitHub хранилището съдържа публичен програмен код. Самите APK файлове за превод и резултатите не се записват в хранилището и не се публикуват като artifacts. Достъпът до файловете е през защитени Worker endpoints.
 
-Следващи етапи: безопасен превод на Android XML ресурси и Smali `const-string`/`const-string/jumbo`, проверки на placeholders/форматиране, повторно сглобяване и подписване.
+## Еднократна настройка на Cloudflare (без R2)
 
+Нямам достъп до Cloudflare акаунта, за да създам namespace, да добавя secrets или да публикувам Worker вместо собственика на акаунта. Тези действия трябва да се изпълнят в Cloudflare Dashboard:
 
-## Свързване на Worker с GitHub Actions (без R2)
+1. Workers & Pages → KV → Create namespace. Име например `APK_PREVODACH_JOBS`.
+2. Отвори Worker `apk-prevodach-bg` → Settings → Bindings → Add → KV namespace.
+   - Variable name: `JOBS`
+   - KV namespace: `APK_PREVODACH_JOBS`
+3. В Worker → Settings → Variables and Secrets добави следните **Secrets**:
+   - `APP_API_KEY`: дълъг случаен ключ, който ще въведеш и в приложението. Не го публикувай.
+   - `JOB_SECRET`: отделен дълъг случаен ключ, който ще добавиш и като GitHub Actions repository secret.
+   - `GITHUB_TOKEN`: Fine-grained GitHub token с достъп само до това хранилище и Actions: Read and write.
+   - `GITHUB_REPOSITORY`: `ReksWatchfaces/APK-Prevodach-BG` (може да е обикновена променлива).
+   - `GITHUB_BRANCH`: `main` (може да е обикновена променлива).
+4. Публикувай Worker с актуалния код от `src/index.js` (Deploy).
+5. Провери `https://apk-prevodach-bg.reks1976bulgaria.workers.dev/health`. Очаквано: `storage: "private-kv"`, `dispatch_configured: true`, `auth_configured: true`.
 
-Worker API вече има endpoint `POST /api/jobs`, който подава заявка към workflow `Translate and rebuild APK`. За да работи, в Cloudflare → Workers & Pages → apk-prevodach-bg → Settings → Variables and Secrets добави следните **Secrets**:
+## Еднократна настройка на GitHub Actions
 
-- `GITHUB_TOKEN`: Fine-grained GitHub token само за това repository, с Repository permissions → Actions: Read and write (и Contents: Read).
-- `GITHUB_REPOSITORY`: `ReksWatchfaces/APK-Prevodach-BG` (може да е обикновена променлива).
-- `TRANSLATE_URL`: HTTPS адрес на LibreTranslate-съвместим API.
-- `APP_API_KEY`: дълъг случаен ключ, който клиентът трябва да изпраща като `Authorization: Bearer <ключ>`.
-- По желание `GITHUB_BRANCH`: `main`.
+В GitHub → Settings → Secrets and variables → Actions → New repository secret добави:
 
-Не поставяй GitHub token или API ключ в публичния Android код и не ги изпращай в чат. След записване на secrets провери `/health`: `dispatch_configured` и `translation_configured` трябва да са true.
+- `WORKER_URL` = `https://apk-prevodach-bg.reks1976bulgaria.workers.dev`
+- `JOB_SECRET` = същата стойност като Worker secret `JOB_SECRET`.
 
-### Ограничение на текущия етап
-Workflow-ът приема директен HTTPS URL към APK, а не файл от Android picker. Затова изборът на локален APK в приложението все още не го качва към обработващия механизъм. Необходим е безопасен начин за временно подаване на файла без R2; не използвай публични линкове към лични APK файлове, освен ако си съгласен те да са достъпни за всеки, който има линка. Следва да се добави upload/временен вход и свързване на Android интерфейса.
+Не добавяй GitHub token в Android приложението. Не изпращай тайни в чат или commit.
+
+## Използване
+
+1. Инсталирай последния APK на приложението.
+2. Въведи стойността на Worker secret `APP_API_KEY` в полето „Частен API ключ“ (запазва се локално на телефона).
+3. Избери целеви език и APK файл.
+4. Натисни „Преведи APK“ и изчакай обработката. При успех приложението ще поиска къде да запише готовия APK.
+
+Текущият вариант приема APK до около 18 MB заради ограничението на KV стойността след Base64 кодиране. Използвай само APK файлове, които имаш право да модифицираш.
+
+## Известни ограничения
+
+- Преводът е автоматичен и изисква проверка от човек; не всички низове в Smali са непременно потребителски текст.
+- Ако не са зададени постоянни signing secrets, workflow подписва с временен ключ. Така резултатът може да се инсталира, но няма да може да актуализира версия, подписана с различен ключ. За постоянен подпис добави `APK_SIGNING_KEYSTORE_BASE64`, `APK_SIGNING_STORE_PASSWORD`, `APK_SIGNING_KEY_ALIAS` и `APK_SIGNING_KEY_PASSWORD` като GitHub Actions secrets.
+- Cloudflare KV не е R2. Файловете са достъпни само през Worker API с ключове; KV записите имат срок 24 часа.
