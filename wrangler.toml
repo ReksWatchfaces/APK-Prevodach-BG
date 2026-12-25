@@ -1,0 +1,8 @@
+name = "apk-prevodach-bg"
+main = "src/index.js"
+compatibility_date = "2026-12-25"
+workers_dev = true
+
+[vars]
+APP_NAME = "APK Преводач BG"
+API_VERSION = "1"
