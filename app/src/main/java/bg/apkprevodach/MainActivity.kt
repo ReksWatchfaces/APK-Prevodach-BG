@@ -102,6 +102,10 @@ class MainActivity : AppCompatActivity() {
             setText(prefs.getString("app_api_key", ""))
         }
         root.addView(apiKey, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Провери API ключа"
+            setOnClickListener { checkApiKey() }
+        }, matchWidth())
         translateButton = Button(this).apply {
             text = "Преведи APK"
             setOnClickListener { startTranslation() }
@@ -120,6 +124,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    private fun checkApiKey() {
+        val key = apiKey.text.toString().trim()
+        if (key.isBlank() || key == "APP_API_KEY") {
+            status.text = "Въведи реалната стойност на APP_API_KEY от Cloudflare, не името на настройката."
+            return
+        }
+        status.text = "Проверка на ключа..."
+        executor.execute {
+            try {
+                val result = JSONObject(request("GET", "/api/auth/check", key))
+                runOnUiThread { status.text = if (result.optBoolean("authenticated")) "Връзката с Cloudflare е удостоверена успешно." else "Ключът не е потвърден." }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Проверката е неуспешна: ${e.message ?: "грешка"}" }
+            }
+        }
+    }
 
     private fun startTranslation() {
         val uri = selectedApk
