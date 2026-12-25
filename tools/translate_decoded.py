@@ -20,7 +20,8 @@ def translate(s):
     q="".join(parts)
     data={"q":q,"source":"auto","target":TARGET,"format":"text"}
     if API_KEY: data["api_key"]=API_KEY
-    req=urllib.request.Request(ENDPOINT+"/translate",data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    api_endpoint=ENDPOINT if ENDPOINT.endswith("/translate") else ENDPOINT+"/translate"
+    req=urllib.request.Request(api_endpoint,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=45) as r: out=json.loads(r.read().decode())["translatedText"]
         for token,value in protected: out=out.replace(token,value)
