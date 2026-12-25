@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Fast Android resource/Smali translator using bounded parallel LibreTranslate requests."""
+import os, re, sys, json, pathlib, urllib.request, urllib.error, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+ENDPOINT=os.environ["TRANSLATE_URL"].rstrip("/")
+TARGET=os.environ["TARGET_LANGUAGE"]
+API_KEY=os.environ.get("TRANSLATE_API_KEY","")
+WORKERS=max(1,min(int(os.environ.get("TRANSLATE_WORKERS","6")),12))
+TIMEOUT=max(5,int(os.environ.get("TRANSLATE_TIMEOUT","25")))
+PLACEHOLDER=re.compile(r'(%(?:\d+\$)?[-+#0-9.]*[a-zA-Z]|\\n|\\t|\\r|\$\{[^}]+\}|\{[A-Za-z0-9_.-]+\}|<[^>]+>|https?://\S+|@[A-Za-z0-9_./]+)')
+TOKEN_RE=re.compile(r'^[\w./:$-]+$')
+CACHE={}
+
+def eligible(s):
+    return bool(s and s.strip() and len(s.strip())>=2 and re.search(r'[A-Za-zА-Яа-я]',s) and not TOKEN_RE.fullmatch(s.strip()))
+
+def protect(s):
+    parts=[]; saved=[]; last=0
+    for m in PLACEHOLDER.finditer(s):
+        parts.append(s[last:m.start()])
+        token=f"ZXQPH{len(saved)}QXZ"
+        saved.append((token,m.group(0))); parts.append(token); last=m.end()
+    parts.append(s[last:])
+    return "".join(parts),saved
+
+def translate_one(s):
+    if not eligible(s): return s
+    q,saved=protect(s)
+    data={"q":q,"source":"auto","target":TARGET,"format":"text"}
+    if API_KEY: data["api_key"]=API_KEY
+    url=ENDPOINT if ENDPOINT.endswith("/translate") else ENDPOINT+"/translate"
+    for attempt in range(3):
+        try:
+            req=urllib.request.Request(url,data=json.dumps(data,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"})
+            with urllib.request.urlopen(req,timeout=TIMEOUT) as r:
+                out=json.loads(r.read().decode())["translatedText"]
+            for token,value in saved: out=out.replace(token,value)
+            return out
+        except Exception as e:
+            if attempt==2:
+                print(f"WARNING: keeping source text after translation error: {e}",file=sys.stderr,flush=True)
+                return s
+            time.sleep(0.5*(attempt+1))
+    return s
+
+def smali_unescape(s):
+    return re.sub(r'\\(["\\nrt])',lambda m:{'n':'\n','r':'\r','t':'\t'}.get(m.group(1),m.group(1)),s)
+def smali_escape(s):
+    return s.replace('\\','\\\\').replace('"','\\"').replace('\n',r'\n').replace('\r',r'\r').replace('\t',r'\t')
+
+root=pathlib.Path(sys.argv[1])
+xml_items=[]
+for p in root.glob("res/values*/*.xml"):
+    try:
+        tree=__import__("xml.etree.ElementTree",fromlist=["ElementTree"]).parse(p)
+    except Exception:
+        continue
+    for el in tree.iter():
+        if el.tag in ("string","item") and el.text and el.get("translatable","true")!="false":
+            if el.tag!="item" or el.get("type") in (None,"string"):
+                xml_items.append((p,tree,el,el.text))
+
+smali_pat=re.compile(r'(\bconst-string(?:/jumbo)?\s+v\d+,\s*")((?:\\.|[^"\\])*)(")')
+smali_items=[]
+for p in root.glob("smali*/**/*.smali"):
+    try: content=p.read_text(encoding="utf-8")
+    except Exception: continue
+    for m in smali_pat.finditer(content):
+        raw=smali_unescape(m.group(2))
+        if eligible(raw) and not raw.startswith(("http://","https://","L","android.","java.","com.")):
+            smali_items.append((p,content,m.start(2),m.end(2),raw))
+
+unique=list(dict.fromkeys([x[3] for x in xml_items]+[x[4] for x in smali_items]))
+print(f"Collected {len(unique)} unique translatable strings; using {WORKERS} parallel workers.",flush=True)
+results={}
+with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+    futures={pool.submit(translate_one,s):s for s in unique}
+    done=0
+    for future in as_completed(futures):
+        source=futures[future]
+        try: results[source]=future.result()
+        except Exception: results[source]=source
+        done+=1
+        if done%25==0 or done==len(unique):
+            print(f"Translation progress: {done}/{len(unique)}",flush=True)
+
+import xml.etree.ElementTree as ET
+xml_changed={}
+for p,tree,el,old in xml_items:
+    new=results.get(old,old)
+    if new!=old:
+        el.text=new
+        xml_changed[p]=tree
+for p,tree in xml_changed.items():
+    tree.write(p,encoding="utf-8",xml_declaration=True)
+
+smali_changed={}
+for p,content,start,end,old in smali_items:
+    smali_changed.setdefault(p,[]).append((start,end,smali_escape(results.get(old,old))))
+for p,replacements in smali_changed.items():
+    content=p.read_text(encoding="utf-8")
+    for start,end,new in sorted(replacements,reverse=True):
+        content=content[:start]+new+content[end:]
+    p.write_text(content,encoding="utf-8")
+
+xml_count=sum(1 for _,_,_,old in xml_items if results.get(old,old)!=old)
+smali_count=sum(1 for *_,old in smali_items if results.get(old,old)!=old)
+print(json.dumps({"xml_translated":xml_count,"smali_translated":smali_count,"unique_strings":len(unique),"workers":WORKERS,"target":TARGET},ensure_ascii=False),flush=True)
