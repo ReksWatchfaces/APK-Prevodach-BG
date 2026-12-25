@@ -56,8 +56,8 @@ jobs:
         env:
           TARGET_LANGUAGE: ${{ inputs.target_language }}
           TRANSLATE_URL: http://127.0.0.1:5000
-          TRANSLATE_WORKERS: '6'
-          TRANSLATE_TIMEOUT: '25'
+          TRANSLATE_WORKERS: '10'
+          TRANSLATE_TIMEOUT: '20'
         run: python3 tools/translate_decoded_fast.py decoded
       - name: Rebuild APK
         run: apktool b decoded -o translated-unsigned.apk
