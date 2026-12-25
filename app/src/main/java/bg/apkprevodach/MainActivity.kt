@@ -1,6 +1,5 @@
 package bg.apkprevodach
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -93,11 +92,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 22, 0, 22)
         })
 
-        box.addView(Button(this).apply {
-            text = "Автор"
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, AboutActivity::class.java))
-            }
+        box.addView(TextView(this).apply {
+            text = "Автор: Георги Захариев 🇧🇬 България 🇧🇬"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 8)
         })
 
         setContentView(box)
