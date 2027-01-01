@@ -38,6 +38,36 @@ export default {
       return json({ ok: true, authenticated: true, service: "APK Преводач BG" });
     }
 
+    // OPUS-MT text-only endpoint: APK binaries never pass through this route.
+    // The Android client sends extracted strings in bounded batches.
+    if (url.pathname === "/api/opus/translate" && request.method === "POST") {
+      if (!authorized(request, env.APP_API_KEY)) return json({ error: "unauthorized" }, 401);
+      if (!env.HF_TOKEN) return json({ error: "opus_not_configured", message: "Добави HF_TOKEN като Cloudflare Worker secret." }, 503);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const source = body?.source_language || "ru";
+      const target = body?.target_language;
+      const texts = body?.texts;
+      const allowed = new Set(["bg", "en", "el", "ru", "uk", "vi", "zh", "it", "es"]);
+      if (!allowed.has(target) || !["ru", "en"].includes(source) || source === target) return json({ error: "unsupported_language_pair" }, 400);
+      if (!Array.isArray(texts) || texts.length < 1 || texts.length > 32 || texts.some(x => typeof x !== "string" || x.length > 4000)) {
+        return json({ error: "invalid_text_batch", message: "Изпращай между 1 и 32 текста, всеки до 4000 знака." }, 400);
+      }
+      const model = "Helsinki-NLP/opus-mt-" + source + "-" + target;
+      const response = await fetch("https://router.huggingface.co/hf-inference/models/" + model, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + env.HF_TOKEN, "Content-Type": "application/json" },
+        body: JSON.stringify({ inputs: texts, options: { wait_for_model: true } })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) return json({ error: "opus_upstream_error", upstream_status: response.status, message: payload?.error || "OPUS-MT услугата не върна успешен отговор." }, 502);
+      const translated = Array.isArray(payload) ? payload.map(x => x?.translation_text) : [payload?.translation_text];
+      if (translated.length !== texts.length || translated.some(x => typeof x !== "string" || !x.trim())) {
+        return json({ error: "opus_invalid_response", message: "OPUS-MT върна непълен или празен резултат." }, 502);
+      }
+      return json({ ok: true, model, source_language: source, target_language: target, translations: translated });
+    }
+
     if (!env.JOBS) return json({ error: "storage_not_configured", message: "Worker KV binding JOBS не е конфигуриран." }, 503);
 
     if (url.pathname === "/api/jobs" && request.method === "POST") {
