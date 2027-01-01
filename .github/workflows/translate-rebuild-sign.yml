@@ -70,23 +70,17 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --quiet Pillow
           .venv/bin/python tools/add_bulgarian_flag.py decoded
-      - name: Start translation engine
-        run: |
-          docker run -d --name libretranslate -p 5000:5000 libretranslate/libretranslate:latest
-          for i in $(seq 1 180); do
-            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then exit 0; fi
-            sleep 10
-          done
-          docker logs libretranslate
-          exit 1
-      - name: Translate XML resources and Smali strings
+      - name: Translate XML resources and Smali strings with OPUS-MT
         env:
           TARGET_LANGUAGE: ${{ inputs.target_language }}
-          TRANSLATE_URL: http://127.0.0.1:5000
-          TRANSLATE_WORKERS: '8'
-          TRANSLATE_BATCH_SIZE: '40'
-          TRANSLATE_TIMEOUT: '60'
-        run: python3 tools/translate_decoded_fast.py decoded
+          OPUS_WORKER_URL: ${{ secrets.WORKER_URL }}
+          OPUS_AUTH_TOKEN: ${{ secrets.JOB_SECRET }}
+          TRANSLATE_WORKERS: '4'
+        run: |
+          set -euo pipefail
+          test -n "$OPUS_WORKER_URL"
+          test -n "$OPUS_AUTH_TOKEN"
+          python3 tools/translate_decoded_opus.py decoded
       - name: Rebuild APK
         run: apktool b decoded -o translated-unsigned.apk
       - name: Align and sign APK
