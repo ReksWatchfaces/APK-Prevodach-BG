@@ -94,9 +94,15 @@ export default {
         body: JSON.stringify({ ref: env.GITHUB_BRANCH || "opus-text-api-prototype", inputs: { job_id: id, target_language: language, source_url: sourceUrl } })
       });
       if (!response.ok) {
+        const githubBody = await response.text().catch(() => "");
+        let githubMessage = "";
+        try { githubMessage = JSON.parse(githubBody)?.message || ""; } catch {}
+        // Keep diagnostics useful without returning request headers, tokens, or raw response data.
+        githubMessage = String(githubMessage).replace(/[\\r\\n\\t]+/g, " ").slice(0, 300);
+        const diagnostic = `GitHub Actions отказа заявката (HTTP ${response.status})${githubMessage ? ": " + githubMessage : "."}`;
         if (apk) await env.JOBS.delete(jobKey(id, "input"));
-        await saveJob(env, id, { id, status: "failed", error: "GitHub Actions не прие заявката." });
-        return json({ error: "github_dispatch_failed", status: response.status }, 502);
+        await saveJob(env, id, { id, status: "failed", error: diagnostic });
+        return json({ error: "github_dispatch_failed", status: response.status, message: diagnostic }, 502);
       }
       return json({ ok: true, job_id: id, status: "queued" }, 202);
     }
