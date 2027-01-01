@@ -41,7 +41,7 @@ export default {
     // OPUS-MT text-only endpoint: APK binaries never pass through this route.
     // The Android client sends extracted strings in bounded batches.
     if (url.pathname === "/api/opus/translate" && request.method === "POST") {
-      if (!authorized(request, env.APP_API_KEY)) return json({ error: "unauthorized" }, 401);
+      if (!authorized(request, env.APP_API_KEY) && !authorized(request, env.JOB_SECRET)) return json({ error: "unauthorized" }, 401);
       if (!env.HF_TOKEN) return json({ error: "opus_not_configured", message: "Добави HF_TOKEN като Cloudflare Worker secret." }, 503);
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
