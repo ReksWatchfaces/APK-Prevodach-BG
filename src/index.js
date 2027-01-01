@@ -91,7 +91,7 @@ export default {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Authorization": `Bearer ${env.GITHUB_TOKEN}`, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "APK-Prevodach-BG-Worker", "Content-Type": "application/json" },
-        body: JSON.stringify({ ref: env.GITHUB_BRANCH || "main", inputs: { job_id: id, target_language: language, source_url: sourceUrl } })
+        body: JSON.stringify({ ref: env.GITHUB_BRANCH || "opus-text-api-prototype", inputs: { job_id: id, target_language: language, source_url: sourceUrl } })
       });
       if (!response.ok) {
         if (apk) await env.JOBS.delete(jobKey(id, "input"));
