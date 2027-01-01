@@ -106,6 +106,10 @@ class MainActivity : AppCompatActivity() {
             text = "Провери API ключа"
             setOnClickListener { checkApiKey() }
         }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Тест на OPUS-MT връзката"
+            setOnClickListener { testOpusConnection() }
+        }, matchWidth())
         translateButton = Button(this).apply {
             text = "Преведи APK"
             setOnClickListener { startTranslation() }
@@ -138,6 +142,34 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { status.text = if (result.optBoolean("authenticated")) "Връзката с Cloudflare е удостоверена успешно." else "Ключът не е потвърден." }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Проверката е неуспешна: ${e.message ?: "грешка"}" }
+            }
+        }
+    }
+
+    private fun testOpusConnection() {
+        val key = apiKey.text.toString().trim()
+        if (key.isBlank()) {
+            status.text = "Въведи APP_API_KEY преди теста."
+            return
+        }
+        val target = languages[languageSpinner.selectedItemPosition].second
+        if (target == "ru") {
+            status.text = "Избери различен целеви език за теста."
+            return
+        }
+        getSharedPreferences("private_settings", MODE_PRIVATE).edit().putString("app_api_key", key).apply()
+        status.text = "Тестване на OPUS-MT (руски → английски → избран език)..."
+        executor.execute {
+            try {
+                val translated = OpusMtClient(workerUrl, key)
+                    .translateRussianTexts(listOf("Привет", "Ещё"), target)
+                runOnUiThread {
+                    status.text = "OPUS-MT работи успешно. Пример: „Привет“ → „${translated[0]}“; „Ещё“ → „${translated[1]}“."
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "OPUS-MT не е достъпен: ${e.message ?: "неизвестна грешка"}. Провери HF_TOKEN и Worker настройките."
+                }
             }
         }
     }
